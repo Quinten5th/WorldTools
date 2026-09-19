@@ -1,10 +1,10 @@
-name: WorldTools 1.21.1 Build
+name: WorldTools 1.21.11 Build
 
 on:
   pull_request:
   push:
     branches:
-      - "1.21.4"
+      - "1.21.11"
 
 jobs:
   build:
@@ -36,8 +36,3 @@ jobs:
           name: WorldTools-fabric
           path: fabric/build/libs/*.jar
 
-      - name: Upload Forge Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: WorldTools-forge
-          path: forge/build/libs/*.jar
