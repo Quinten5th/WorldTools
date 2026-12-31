@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "WorldTools Manager",
   "worldtools.gui.manager.world_name_placeholder": "Введите имя мира... (по умолчанию: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "Открыть папку конфигураций",
   "worldtools.key.toggle_capture": "Быстрая загрузка",
   "worldtools.log.error.already_capturing": "Сохранение для %s уже запущено!",

@@ -129,6 +129,7 @@
   "worldtools.gui.manager.title": "WorldTools Manager",
   "worldtools.gui.manager.world_name_placeholder": "Enter world name... (default: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "Open configuration",
   "worldtools.key.toggle_capture": "Quick download",
   "worldtools.log.error.already_capturing": "A capture for %s is already running!",

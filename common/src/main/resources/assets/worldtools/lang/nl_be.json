@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "WorldTools Manager",
   "worldtools.gui.manager.world_name_placeholder": "Voer wereldnaam in... (standaard: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "Configuratie openen",
   "worldtools.key.toggle_capture": "Snelle download",
   "worldtools.log.error.already_capturing": "Er wordt al een opname gemaakt voor %s!",

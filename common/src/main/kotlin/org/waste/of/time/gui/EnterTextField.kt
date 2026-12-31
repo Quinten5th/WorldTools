@@ -1,23 +1,23 @@
 package org.waste.of.time.gui
 
-import net.minecraft.client.MinecraftClient
-import net.minecraft.client.font.TextRenderer
-import net.minecraft.client.gui.widget.TextFieldWidget
-import net.minecraft.text.Text
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.network.chat.Component
 import org.waste.of.time.manager.CaptureManager
-import net.minecraft.client.input.KeyInput
+import net.minecraft.client.input.KeyEvent
 
 class EnterTextField(
-    textRenderer: TextRenderer, x: Int, y: Int, width: Int, height: Int, message: Text, val client: MinecraftClient?
-) : TextFieldWidget(textRenderer, x, y, width, height, message) {
-    override fun keyPressed(keyInput: KeyInput): Boolean {
-        if (keyInput.isEnter()) {
+    textRenderer: Font, x: Int, y: Int, width: Int, height: Int, message: Component, val client: Minecraft?
+) : EditBox(textRenderer, x, y, width, height, message) {
+    override fun keyPressed(keyInput: KeyEvent): Boolean {
+        if (keyInput.isConfirmation) {
             if (CaptureManager.capturing) {
-                client?.setScreen(null)
+                client?.gui?.setScreen(null)
                 CaptureManager.stop()
             } else {
-                client?.setScreen(null)
-                CaptureManager.start(text)
+                client?.gui?.setScreen(null)
+                CaptureManager.start(value)
             }
             return true
         }

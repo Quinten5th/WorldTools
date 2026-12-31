@@ -1,12 +1,16 @@
 package org.waste.of.time.storage.serializable
 
-import net.minecraft.SharedConstants
+import net.minecraft.core.UUIDUtil
 import net.minecraft.nbt.*
-import net.minecraft.text.MutableText
+import net.minecraft.network.chat.MutableComponent
 import net.minecraft.util.Util
-import net.minecraft.util.WorldSavePath
-import net.minecraft.world.rule.GameRules
-import net.minecraft.world.level.storage.LevelStorage.Session
+import net.minecraft.world.level.LevelSettings
+import net.minecraft.world.level.gamerules.GameRuleMap
+import net.minecraft.world.level.gamerules.GameRules
+import net.minecraft.world.level.storage.LevelData
+import net.minecraft.world.level.storage.LevelResource
+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess
+import net.minecraft.world.level.storage.PrimaryLevelData
 import org.waste.of.time.Utils.toByte
 import org.waste.of.time.WorldTools.DAT_EXTENSION
 import org.waste.of.time.WorldTools.LOG
@@ -19,46 +23,50 @@ import org.waste.of.time.manager.MessageManager
 import org.waste.of.time.manager.MessageManager.translateHighlight
 import org.waste.of.time.storage.CustomRegionBasedStorage
 import org.waste.of.time.storage.Storeable
-import net.minecraft.storage.NbtWriteView
-import net.minecraft.nbt.NbtOps
 import java.io.File
 import java.io.IOException
-import net.minecraft.util.ErrorReporter
 
 class LevelDataStoreable : Storeable() {
     override fun shouldStore() = config.general.capture.levelData
 
-    override val verboseInfo: MutableText
+    override val verboseInfo: MutableComponent
         get() = translateHighlight(
             "worldtools.capture.saved.levelData",
             currentLevelName,
             "level${DAT_EXTENSION}"
         )
 
-    override val anonymizedInfo: MutableText
+    override val anonymizedInfo: MutableComponent
         get() = verboseInfo
 
     /**
-     * See [net.minecraft.world.level.storage.LevelStorage.Session.backupLevelDataFile]
+     * Since 26.1 most of what used to live in level.dat (world gen settings, game rules, weather, ...)
+     * is stored as separate saved data files in data/minecraft/. The singleplayer player is no longer
+     * embedded either: it is referenced by singleplayer_uuid and loaded from players/data.
+     *
+     * See [net.minecraft.world.level.storage.PrimaryLevelData.parse]
      */
     override fun store(
-        session: Session,
+        session: LevelStorageAccess,
         cachedStorages: MutableMap<String, CustomRegionBasedStorage>
     ) {
-        val resultingFile = session.getDirectory(WorldSavePath.ROOT).toFile()
+        val resultingFile = session.getLevelPath(LevelResource.ROOT).toFile()
         val dataNbt = serializeLevelData()
         // if we save an empty level.dat, clients will crash when opening the SP worlds screen
         if (dataNbt.isEmpty) throw RuntimeException("Failed to serialize level data")
-        val levelNbt = NbtCompound().apply {
+        val levelNbt = CompoundTag().apply {
             put("Data", dataNbt)
         }
 
         try {
             val newFile = File.createTempFile("level", DAT_EXTENSION, resultingFile).toPath()
             NbtIo.writeCompressed(levelNbt, newFile)
-            val backup = session.getDirectory(WorldSavePath.LEVEL_DAT_OLD)
-            val current = session.getDirectory(WorldSavePath.LEVEL_DAT)
-            Util.backupAndReplace(current, newFile, backup)
+            val backup = session.getLevelPath(LevelResource.OLD_LEVEL_DATA_FILE)
+            val current = session.getLevelPath(LevelResource.LEVEL_DATA_FILE)
+            Util.safeReplaceFile(current, newFile, backup)
+
+            writeSavedData(session, "world_gen_settings", generatorMockNbt())
+            writeSavedData(session, "game_rules", serializeGameRules())
             LOG.info("Saved level data.")
         } catch (exception: IOException) {
             MessageManager.sendError(
@@ -70,14 +78,29 @@ class LevelDataStoreable : Storeable() {
     }
 
     /**
-     * See [net.minecraft.world.level.LevelProperties.updateProperties]
+     * Mirrors LevelStorageSource.writeSavedData: data/<namespace>/<path>.dat containing the
+     * encoded saved data under "data" plus the current DataVersion.
      */
-    private fun serializeLevelData() = NbtCompound().apply {
-        val player = CaptureManager.lastPlayer ?: mc.player ?: return@apply
+    private fun writeSavedData(session: LevelStorageAccess, path: String, data: Tag) {
+        val file = session.getLevelPath(LevelResource.DATA).resolve("minecraft").resolve("$path$DAT_EXTENSION")
+        net.minecraft.util.FileUtil.createDirectoriesSafe(file.parent)
+        val nbt = CompoundTag().apply {
+            put("data", data)
+            NbtUtils.addCurrentDataVersion(this)
+        }
+        NbtIo.writeCompressed(nbt, file)
+    }
 
-        mc.networkHandler?.brand?.let {
-            put("ServerBrands", NbtList().apply {
-                add(NbtString.of(it))
+    /**
+     * See [net.minecraft.world.level.storage.PrimaryLevelData.setTagData]
+     */
+    private fun serializeLevelData() = CompoundTag().apply {
+        val player = CaptureManager.lastPlayer ?: mc.player ?: return@apply
+        val world = player.level()
+
+        mc.connection?.serverBrand()?.let {
+            put("ServerBrands", ListTag().apply {
+                add(StringTag.valueOf(it))
             })
         }
 
@@ -85,100 +108,79 @@ class LevelDataStoreable : Storeable() {
 
         // skip removed features
 
-        /*         put("version", NbtCompound().apply {
-            putString("Name", SharedConstants.getGameVersion().name())
-            putInt("Id", SharedConstants.getGameVersion().dataVersion().id)
-            putBoolean("Snapshot", !SharedConstants.getGameVersion().stable())
-            putString("Series", SharedConstants.getGameVersion().dataVersion().series)
-        })
-            */
+        PrimaryLevelData.writeVersionTag(this)
+        NbtUtils.addCurrentDataVersion(this)
 
-
-        NbtHelper.putDataVersion(this)
-
-        put("WorldGenSettings", generatorMockNbt())
-        mc.networkHandler?.listedPlayerListEntries?.find {
+        mc.connection?.listedOnlinePlayers?.find {
             it.profile.id == player.uuid
         }?.let {
-            putInt("GameType", it.gameMode.index)
-        } ?: putInt("GameType", player.getEntityWorld().server?.defaultGameMode?.index ?: 0)
+            putInt("GameType", it.gameMode.id)
+        } ?: putInt("GameType", mc.singleplayerServer?.defaultGameType?.id ?: 0)
 
-        put("spawn", NbtCompound().apply{
-            put("pos", NbtCompound().apply{
-                putInt("0",player.getEntityWorld().levelProperties.getSpawnPoint().getPos().x)
-                putInt("1",player.getEntityWorld().levelProperties.getSpawnPoint().getPos().x)
-                putInt("2",player.getEntityWorld().levelProperties.getSpawnPoint().getPos().x)
-            })
-            putFloat("pitch",player.getEntityWorld().levelProperties.getSpawnPoint().pitch())
-            putFloat("yaw",player.getEntityWorld().levelProperties.getSpawnPoint().yaw())
-        })
-        putLong("Time", player.getEntityWorld().time)
-        putLong("DayTime", player.getEntityWorld().timeOfDay)
+        LevelData.RespawnData.CODEC.encodeStart(NbtOps.INSTANCE, world.levelData.respawnData).result().ifPresent {
+            put("spawn", it)
+        }
+        putLong("Time", world.gameTime)
         putLong("LastPlayed", System.currentTimeMillis())
         putString("LevelName", currentLevelName)
         putInt("version", 19133)
-        putInt("clearWeatherTime", 0) // not sure
-        putInt("rainTime", 0) // not sure
-        putBoolean("raining", player.getEntityWorld().isRaining)
-        putBoolean("thundering", player.getEntityWorld().isThundering)
-        putBoolean("hardcore", player.getEntityWorld().server?.isHardcore ?: false)
-        putInt("thunderTime", 0) // not sure
         putBoolean("allowCommands", true) // not sure
         putBoolean("initialized", true) // not sure
 
-        //i think this was removed 2/21/2026 - PK268
-        //player.getEntityWorld().worldBorder.write().writeNbt(this)
+        val difficulty = LevelSettings.DifficultySettings(
+            world.difficulty,
+            mc.singleplayerServer?.isHardcore ?: world.levelData.isHardcore,
+            false // not sure
+        )
+        LevelSettings.DifficultySettings.CODEC.encodeStart(NbtOps.INSTANCE, difficulty).result().ifPresent {
+            put("difficulty_settings", it)
+        }
 
-        putByte("Difficulty", player.getEntityWorld().levelProperties.difficulty.id.toByte())
-        putBoolean("DifficultyLocked", false) // not sure
-
-        // ToDo: Seems that the client side game rules were removed. Now only works for single player :/
-        val rules = player.getEntityWorld()?.server?.getSaveProperties()?.gameRules?.genGameRules() ?: NbtCompound()
-        put("game_rules", rules)
-
-	    val view = NbtWriteView.create(ErrorReporter.EMPTY).apply {
-	        player.writeData(this)
-	        remove("LastDeathLocation")
-            putString("Dimension", "minecraft:${player.getEntityWorld().registryKey.value.path}")
-	    }
-        put("Player", view.nbt)
-
-        put("DragonFight", NbtCompound()) // not sure
-        put("CustomBossEvents", NbtCompound()) // not sure
-        put("ScheduledEvents", NbtList()) // not sure
-        putInt("WanderingTraderSpawnDelay", 0) // not sure
-        putInt("WanderingTraderSpawnChance", 0) // not sure
-
-        // skip wandering trader id
+        // The player itself is saved by PlayerStoreable to players/data/<uuid>.dat
+        put("singleplayer_uuid", UUIDUtil.CODEC.encodeStart(NbtOps.INSTANCE, player.uuid).getOrThrow())
     }
 
-    private fun GameRules.genGameRules() = NbtCompound().apply {
+    /**
+     * Game rules can only be read from the integrated server, in multiplayer only the configured overrides
+     * are stored.
+     */
+    private fun serializeGameRules(): Tag {
+        val rules = mc.singleplayerServer?.let { server ->
+            GameRules.codec(server.worldData.enabledFeatures())
+                .encodeStart(NbtOps.INSTANCE, server.gameRules)
+                .flatMap { GameRuleMap.CODEC.parse(NbtOps.INSTANCE, it) }
+                .result()
+                .orElse(null)
+        } ?: GameRuleMap.of()
+
         val setting = config.world.gameRules
-        if (!setting.modifyGameRules) return@apply
+        if (setting.modifyGameRules) {
+            rules.set(GameRules.SPAWN_WARDENS, setting.doWardenSpawning)
+            if (!setting.doFireTick) rules.set(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0)
+            rules.set(GameRules.SPREAD_VINES, setting.doVinesSpread)
+            rules.set(GameRules.SPAWN_MOBS, setting.doMobSpawning)
+            rules.set(GameRules.ADVANCE_TIME, setting.doDaylightCycle)
+            rules.set(GameRules.KEEP_INVENTORY, setting.keepInventory)
+            rules.set(GameRules.MOB_GRIEFING, setting.doMobGriefing)
+            rules.set(GameRules.SPAWN_WANDERING_TRADERS, setting.doTraderSpawning)
+            rules.set(GameRules.SPAWN_PATROLS, setting.doPatrolSpawning)
+            rules.set(GameRules.ADVANCE_WEATHER, setting.doWeatherCycle)
+        }
 
-        putString(GameRules.SPAWN_WARDENS.toShortString(), setting.doWardenSpawning.toString())
-        putString(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER.toShortString(), setting.doFireTick.toString())
-        putString(GameRules.SPREAD_VINES.toShortString(), setting.doVinesSpread.toString())
-        putString(GameRules.DO_MOB_SPAWNING.toShortString(), setting.doMobSpawning.toString())
-        putString(GameRules.ADVANCE_TIME.toShortString(), setting.doDaylightCycle.toString())
-        putString(GameRules.KEEP_INVENTORY.toShortString(), setting.keepInventory.toString())
-        putString(GameRules.DO_MOB_GRIEFING.toShortString(), setting.doMobGriefing.toString())
-        putString(GameRules.SPAWN_WANDERING_TRADERS.toShortString(), setting.doTraderSpawning.toString())
-        putString(GameRules.SPAWN_PATROLS.toShortString(), setting.doPatrolSpawning.toString())
-        putString(GameRules.ADVANCE_WEATHER.toShortString(), setting.doWeatherCycle.toString())
+        return GameRuleMap.CODEC.encodeStart(NbtOps.INSTANCE, rules).getOrThrow()
     }
 
-    private fun generatorMockNbt() = NbtCompound().apply {
+    private fun generatorMockNbt() = CompoundTag().apply {
         putByte("bonus_chest", config.world.worldGenerator.bonusChest.toByte())
         putLong("seed", config.world.worldGenerator.seed)
         putByte("generate_features", config.world.worldGenerator.generateFeatures.toByte())
 
-        put("dimensions", NbtCompound().apply {
+        put("dimensions", CompoundTag().apply {
             CaptureManager.lastWorldKeys.forEach { key ->
-                put("minecraft:${key.value.path}", NbtCompound().apply {
-                    put("generator", generateGenerator(key.value.path))
+                put("minecraft:${key.identifier().path}", CompoundTag().apply {
+                    put("generator", generateGenerator(key.identifier().path))
 
-                    when (key.value.path) {
+                    when (key.identifier().path) {
                         "the_nether" -> {
                             putString("type", "minecraft:the_nether")
                         }
@@ -194,7 +196,7 @@ class LevelDataStoreable : Storeable() {
         })
     }
 
-    private fun generateGenerator(path: String) = NbtCompound().apply {
+    private fun generateGenerator(path: String) = CompoundTag().apply {
         when (config.world.worldGenerator.type) {
             GeneratorType.VOID -> voidGenerator()
             GeneratorType.DEFAULT -> defaultGenerator(path)
@@ -202,26 +204,26 @@ class LevelDataStoreable : Storeable() {
         }
     }
 
-    private fun NbtCompound.voidGenerator() {
-        put("settings", NbtCompound().apply {
+    private fun CompoundTag.voidGenerator() {
+        put("settings", CompoundTag().apply {
             putByte("features", 1)
             putString("biome", "minecraft:the_void")
-            put("layers", NbtList().apply {
-                add(NbtCompound().apply {
+            put("layers", ListTag().apply {
+                add(CompoundTag().apply {
                     putString("block", "minecraft:air")
                     putInt("height", 1)
                 })
             })
-            put("structure_overrides", NbtList())
+            put("structure_overrides", ListTag())
             putByte("lakes", 0)
         })
         putString("type", "minecraft:flat")
     }
 
-    private fun NbtCompound.defaultGenerator(path: String) {
+    private fun CompoundTag.defaultGenerator(path: String) {
         when (path) {
             "the_nether" -> {
-                put("biome_source", NbtCompound().apply {
+                put("biome_source", CompoundTag().apply {
                     putString("preset", "minecraft:nether")
                     putString("type", "minecraft:multi_noise")
                 })
@@ -229,14 +231,14 @@ class LevelDataStoreable : Storeable() {
                 putString("type", "minecraft:noise")
             }
             "the_end" -> {
-                put("biome_source", NbtCompound().apply {
+                put("biome_source", CompoundTag().apply {
                     putString("type", "minecraft:the_end")
                 })
                 putString("settings", "minecraft:end")
                 putString("type", "minecraft:noise")
             }
             else -> {
-                put("biome_source", NbtCompound().apply {
+                put("biome_source", CompoundTag().apply {
                     putString("preset", "minecraft:overworld")
                     putString("type", "minecraft:multi_noise")
                 })
@@ -246,28 +248,28 @@ class LevelDataStoreable : Storeable() {
         }
     }
 
-    private fun NbtCompound.flatGenerator() {
-        put("settings", NbtCompound().apply {
+    private fun CompoundTag.flatGenerator() {
+        put("settings", CompoundTag().apply {
             putString("biome", "minecraft:plains")
             putByte("features", 0)
             putByte("lakes", 0)
-            put("layers", NbtList().apply {
-                add(NbtCompound().apply {
+            put("layers", ListTag().apply {
+                add(CompoundTag().apply {
                     putString("block", "minecraft:bedrock")
                     putInt("height", 1)
                 })
-                add(NbtCompound().apply {
+                add(CompoundTag().apply {
                     putString("block", "minecraft:dirt")
                     putInt("height", 2)
                 })
-                add(NbtCompound().apply {
+                add(CompoundTag().apply {
                     putString("block", "minecraft:grass_block")
                     putInt("height", 1)
                 })
             })
-            put("structure_overrides", NbtList().apply {
-                add(NbtString.of("minecraft:strongholds"))
-                add(NbtString.of("minecraft:villages"))
+            put("structure_overrides", ListTag().apply {
+                add(StringTag.valueOf("minecraft:strongholds"))
+                add(StringTag.valueOf("minecraft:villages"))
             })
         })
         putString("type", "minecraft:flat")

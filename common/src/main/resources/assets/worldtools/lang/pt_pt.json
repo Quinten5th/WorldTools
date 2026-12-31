@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "Gerir WorldTools",
   "worldtools.gui.manager.world_name_placeholder": "Digita o nome do mundo... (default: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "Abrir configuração",
   "worldtools.key.toggle_capture": "Download rápido",
   "worldtools.log.error.already_capturing": "A captura para %s já está a decorrer!",

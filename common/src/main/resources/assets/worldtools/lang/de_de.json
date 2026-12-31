@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "WeltWerkzeug Manager",
   "worldtools.gui.manager.world_name_placeholder": "Weltnamen eingeben... (Standard: %s)",
   "worldtools.key.categories": "WeltWerkzeug",
+  "key.category.worldtools.main": "WeltWerkzeug",
   "worldtools.key.open_config": "Konfiguration öffnen",
   "worldtools.key.toggle_capture": "Schnell Aufnahme",
   "worldtools.log.error.already_capturing": "Eine Aufnahme für %s läuft bereits!",

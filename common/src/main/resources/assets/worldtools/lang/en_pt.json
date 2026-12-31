@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "SeaTools Manager",
   "worldtools.gui.manager.world_name_placeholder": "Enter sea name... (default: %s)",
   "worldtools.key.categories": "SeaTools",
+  "key.category.worldtools.main": "SeaTools",
   "worldtools.key.open_config": "Open Scribble",
   "worldtools.key.toggle_capture": "Quick mappin’",
   "worldtools.log.error.already_capturing": "A capture for %s has already set sail!",

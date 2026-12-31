@@ -129,6 +129,7 @@
   "worldtools.gui.manager.title": "WorldTools 管理器",
   "worldtools.gui.manager.world_name_placeholder": "輸入世界名稱...（預設：%s）",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "開啟設定",
   "worldtools.key.toggle_capture": "快速下載",
   "worldtools.log.error.already_capturing": "%s 的擷取已在執行！",

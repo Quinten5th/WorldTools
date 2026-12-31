@@ -129,6 +129,7 @@
   "worldtools.gui.manager.title": "WorldTools 管理",
   "worldtools.gui.manager.world_name_placeholder": "输入世界名称… (默认: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "打开配置",
   "worldtools.key.toggle_capture": "快速下载",
   "worldtools.log.error.already_capturing": "关于 %s 的捕获正在进行中！",

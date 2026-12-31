@@ -124,6 +124,7 @@
   "worldtools.gui.manager.title": "WorldTools Sjef",
   "worldtools.gui.manager.world_name_placeholder": "Skriv verdens navn... (standard: %s)",
   "worldtools.key.categories": "WorldTools",
+  "key.category.worldtools.main": "WorldTools",
   "worldtools.key.open_config": "Åpne konfigurasjonen",
   "worldtools.key.toggle_capture": "Rask nedlastning",
   "worldtools.log.error.already_capturing": "Et opptak for %s kjører allerede!",
